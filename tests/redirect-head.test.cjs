@@ -24,6 +24,7 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
       visits++;
       if (!sql.includes('RETURNING original_url')) return { rows: [] };
     }
+    if (sql.includes('AS visit_count')) return { rows: [{ visit_count: visits }] };
     return { rows: [{ original_url: 'http:example.com' }] };
   } };
   const fakeExpress = Object.assign(() => {
@@ -65,10 +66,18 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
   assert.equal(cachedUrl, 'http:example.com');
   assert.equal(visits, 1);
   assert.equal(queries.length, 1, 'GET should resolve the destination and count the visit in one query');
+  const analytics = await fetch(`${base}/analytics/abc123`);
+  assert.equal(analytics.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await analytics.json(), { visit_count: 1 });
   const cachedVisit = await fetch(`${base}/abc123`, { redirect: 'manual' });
   assert.equal(cachedVisit.headers.get('cache-control'), 'no-store');
   assert.equal(cachedVisit.headers.get('location'), 'http://example.com/');
   assert.equal(visits, 2);
+  const updatedAnalytics = await fetch(`${base}/analytics/abc123`);
+  assert.deepEqual(await updatedAnalytics.json(), { visit_count: 2 });
+  const missingAnalytics = await fetch(`${base}/analytics/missing`);
+  assert.equal(missingAnalytics.status, 404);
+  assert.equal(missingAnalytics.headers.get('cache-control'), 'no-store');
   const missingVisit = await fetch(`${base}/missing`, { redirect: 'manual' });
   assert.equal(missingVisit.status, 404);
   assert.equal(visits, 2);

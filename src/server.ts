@@ -158,6 +158,7 @@ app.get("/:shortCode", async (req, res) => {
 });
 
 app.get("/analytics/:shortCode", async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const { shortCode } = req.params;
 
