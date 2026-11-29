@@ -5,6 +5,7 @@ import { createShortUrl } from "./services/url.service";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3000);
+const redirectCacheTtlSeconds = 5 * 60;
 const configuredBaseUrl = process.env.PUBLIC_BASE_URL;
 const publicBaseUrl = configuredBaseUrl
   ? normalizePublicBaseUrl(configuredBaseUrl)
@@ -141,7 +142,9 @@ app.get("/:shortCode", async (req, res) => {
 
     if (redisClient.isReady) {
       try {
-        await redisClient.set(shortCode, originalUrl);
+        await redisClient.set(shortCode, originalUrl, {
+          expiration: { type: "EX", value: redirectCacheTtlSeconds },
+        });
       } catch (error) {
         console.error("CACHE WRITE ERROR:", error);
       }

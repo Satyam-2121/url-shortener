@@ -12,10 +12,14 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
   let app;
   const queries = [];
   let cachedUrl = 'https://old.example/';
+  let cacheWriteOptions;
   const redisClient = {
     isReady: true,
     async get() { return cachedUrl; },
-    async set(_code, url) { cachedUrl = url; },
+    async set(_code, url, options) {
+      cachedUrl = url;
+      cacheWriteOptions = options;
+    },
   };
   const pool = { async query(sql, [code]) {
     queries.push(sql);
@@ -64,6 +68,8 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
   assert.equal(visit.headers.get('cache-control'), 'no-store');
   assert.equal(visit.headers.get('location'), 'http://example.com/');
   assert.equal(cachedUrl, 'http:example.com');
+  assert.equal(cacheWriteOptions.expiration.type, 'EX');
+  assert.equal(cacheWriteOptions.expiration.value, 300);
   assert.equal(visits, 1);
   assert.equal(queries.length, 1, 'GET should resolve the destination and count the visit in one query');
   const analytics = await fetch(`${base}/analytics/abc123`);
