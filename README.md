@@ -285,9 +285,11 @@ Build and start all services:
 docker compose up --build
 ```
 
-Compose supplies the database credentials and service addresses, waits for
-PostgreSQL and Redis to become ready, and creates the `urls` table in a fresh
-database. The bundled credentials are for local development. PostgreSQL only
+Compose supplies database credentials and service addresses. The API waits for
+PostgreSQL to become ready and serves requests while Redis is unavailable.
+Use `docker compose up --build app` to start the API and PostgreSQL only.
+PostgreSQL creates the `urls` table in a fresh database. The bundled
+credentials are for local development. PostgreSQL only
 runs `db/init.sql` when initializing an empty data directory; for an existing
 database without the table, run:
 
