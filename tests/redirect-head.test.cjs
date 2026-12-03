@@ -13,10 +13,15 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
   const queries = [];
   let cachedUrl = 'https://old.example/';
   let cacheWriteOptions;
+  let cacheUnavailable = false;
   const redisClient = {
     isReady: true,
-    async get() { return cachedUrl; },
+    async get() {
+      if (cacheUnavailable) throw new Error('Redis connection lost');
+      return cachedUrl;
+    },
     async set(_code, url, options) {
+      if (cacheUnavailable) throw new Error('Redis connection lost');
       cachedUrl = url;
       cacheWriteOptions = options;
     },
@@ -87,4 +92,12 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
   const missingVisit = await fetch(`${base}/missing`, { redirect: 'manual' });
   assert.equal(missingVisit.status, 404);
   assert.equal(visits, 2);
+
+  // Both cache commands can fail after the readiness check. PostgreSQL has
+  // already returned the authoritative destination and counted the visit.
+  cacheUnavailable = true;
+  const visitDuringOutage = await fetch(`${base}/abc123`, { redirect: 'manual' });
+  assert.equal(visitDuringOutage.status, 302);
+  assert.equal(visitDuringOutage.headers.get('location'), 'http://example.com/');
+  assert.equal(visits, 3);
 });
