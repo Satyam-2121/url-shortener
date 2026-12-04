@@ -285,6 +285,9 @@ Build and start all services:
 docker compose up --build
 ```
 
+The container builds the TypeScript API and runs the compiled server. Only
+runtime dependencies are installed in the final image.
+
 Compose supplies database credentials and service addresses. The API waits for
 PostgreSQL to become ready and serves requests while Redis is unavailable.
 Use `docker compose up --build app` to start the API and PostgreSQL only.
