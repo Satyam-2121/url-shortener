@@ -35,7 +35,7 @@ test('PostgreSQL uses the configured database credentials', () => {
   });
   assert.deepEqual({ ...options }, {
     user: 'app', password: 'test-password', host: 'postgres',
-    port: 5432, database: 'url_shortener', connectionTimeoutMillis: 5000,
+    port: 5432, database: 'url_shortener', connectionTimeoutMillis: 5000, statement_timeout: 5000,
   });
 });
 

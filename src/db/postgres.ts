@@ -10,6 +10,7 @@ export const pool = new Pool({
   password: process.env.DB_PASSWORD,
   port: Number(process.env.DB_PORT),
   connectionTimeoutMillis: 5000,
+  statement_timeout: 5000,
 });
 
 // An idle connection can fail outside the scope of any request.
