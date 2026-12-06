@@ -38,9 +38,10 @@ The application allows users to generate short URLs, redirect visitors efficient
 
 ### Performance
 
-* Redis cache for frequently accessed URLs
-* Reduced database load
-* Faster response times
+* PostgreSQL resolves each redirect and increments its visit count in one query.
+* Redis holds short-lived destination entries but does not replace that query.
+  PostgreSQL remains authoritative if Redis is unavailable or an entry is stale.
+* HEAD previews do not increment visit counts.
 
 ### Analytics
 
