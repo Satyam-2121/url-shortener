@@ -59,6 +59,14 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
+  const unsupported = await fetch(base + '/shorten', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-encoding': 'unsupported' },
+    body: '{"url":"https://example.com"}',
+  });
+  assert.equal(unsupported.status, 415);
+  assert.deepEqual(await unsupported.json(), { message: 'Unsupported JSON charset or content encoding' });
+
   const preview = await fetch(`${base}/abc123`, { method: 'HEAD', redirect: 'manual' });
   assert.equal(preview.status, 302);
   assert.equal(preview.headers.get('cache-control'), 'no-store');
