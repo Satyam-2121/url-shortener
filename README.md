@@ -350,16 +350,22 @@ GitHub: https://github.com/Satyam-2121
 
 ## Testing
 
-### Health Check
+To verify that the API can query PostgreSQL, run:
 
-```bash
-curl http://localhost:3000
+```sh
+curl --fail-with-body -i http://localhost:3000/
+```
 
----
+A healthy API returns HTTP 200 with the database timestamp. This check does
+not require Redis. Redis is optional for redirects.
 
-## Testing
+From the repository root, run the automated tests and check TypeScript:
 
-### Health Check
+```sh
+npm ci
+npm test
+npx tsc --noEmit
+```
 
-```bash
-curl http://localhost:3000
+The Redis disconnect test starts a temporary loopback server. Install
+`redis-server` and put it on your PATH to run that test; otherwise it is skipped.
