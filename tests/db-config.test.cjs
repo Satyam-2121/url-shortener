@@ -39,6 +39,26 @@ test('PostgreSQL uses the configured database credentials', () => {
   });
 });
 
+test('PostgreSQL defaults to port 5432 and rejects bad overrides before making a pool', () => {
+  const allocated = [];
+  const dependencies = {
+    dotenv: { config() {} },
+    pg: { Pool: class {
+      constructor(options) { allocated.push(options.port); }
+      on() {}
+    } },
+  };
+
+  loadConfig('postgres.ts', {}, dependencies);
+  loadConfig('postgres.ts', { PGPORT: '5440' }, dependencies);
+  loadConfig('postgres.ts', { DB_PORT: ' 5544 ' }, dependencies);
+  for (const DB_PORT of ['invalid', '0', '-1', '1.5', '65536']) {
+    assert.throws(() => loadConfig('postgres.ts', { DB_PORT }, dependencies),
+      /DB_PORT must be an integer between 1 and 65535/);
+  }
+  assert.deepEqual(allocated, [5432, 5440, 5544]);
+});
+
 for (const configuredUrl of [undefined, 'redis://redis:6379']) {
   test(`Redis connects to ${configuredUrl || 'the local default'}`, () => {
     let options;

@@ -3,12 +3,17 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+const port = Number(process.env.DB_PORT?.trim() || process.env.PGPORT?.trim() || "5432");
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error("DB_PORT must be an integer between 1 and 65535.");
+}
+
 export const pool = new Pool({
   user: process.env.DB_USER,
   host: process.env.DB_HOST,
   database: process.env.DB_NAME,
   password: process.env.DB_PASSWORD,
-  port: Number(process.env.DB_PORT),
+  port,
   connectionTimeoutMillis: 5000,
   statement_timeout: 5000,
 });
