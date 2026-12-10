@@ -7,9 +7,58 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const express = require('express');
 
+async function startServer(t, { pool, redisClient, env = {}, createShortUrl }) {
+  let app;
+  const fakeExpress = Object.assign(() => {
+    app = express();
+    app.listen = () => {};
+    return app;
+  }, { json: express.json });
+  const source = fs.readFileSync(path.join(__dirname, '../src/server.ts'), 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
+  } }).outputText;
+  vm.runInNewContext(compiled, {
+    exports: {}, process: { env }, URL, console,
+    require(name) {
+      if (name === 'express') return fakeExpress;
+      if (name === './db/postgres') return { pool };
+      if (name === './db/redis') return { redisClient, connectRedis() {} };
+      if (name === './services/url.service') return { createShortUrl };
+      throw new Error(`Unexpected import: ${name}`);
+    },
+  });
+  const server = http.createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+test('generated links use the configured public prefix, not the incoming host', async (t) => {
+  const base = await startServer(t, {
+    env: { PUBLIC_BASE_URL: 'https://short.example/links/' },
+    async createShortUrl(originalUrl) {
+      return { short_code: 'abc123', original_url: originalUrl };
+    },
+  });
+  const response = await fetch(base + '/shorten', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-forwarded-host': 'proxy.example',
+    },
+    body: '{"url":"https://example.com/target"}',
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), {
+    originalUrl: 'https://example.com/target',
+    shortCode: 'abc123',
+    shortUrl: 'https://short.example/links/abc123',
+  });
+});
+
 test('redirects use absolute destinations and HEAD requests do not count as visits', async (t) => {
   let visits = 0;
-  let app;
   const queries = [];
   let cachedUrl = 'https://old.example/';
   let cacheWriteOptions;
@@ -36,29 +85,7 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
     if (sql.includes('AS visit_count')) return { rows: [{ visit_count: visits }] };
     return { rows: [{ original_url: 'http:example.com' }] };
   } };
-  const fakeExpress = Object.assign(() => {
-    app = express();
-    app.listen = () => {};
-    return app;
-  }, { json: express.json });
-  const source = fs.readFileSync(path.join(__dirname, '../src/server.ts'), 'utf8');
-  const compiled = ts.transpileModule(source, { compilerOptions: {
-    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
-  } }).outputText;
-  vm.runInNewContext(compiled, {
-    exports: {}, process: { env: {} }, URL, console,
-    require(name) {
-      if (name === 'express') return fakeExpress;
-      if (name === './db/postgres') return { pool };
-      if (name === './db/redis') return { redisClient, connectRedis() {} };
-      if (name === './services/url.service') return { createShortUrl() {} };
-      throw new Error(`Unexpected import: ${name}`);
-    },
-  });
-  const server = http.createServer(app);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise(resolve => server.close(resolve)));
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const base = await startServer(t, { pool, redisClient });
   const unsupported = await fetch(base + '/shorten', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'content-encoding': 'unsupported' },

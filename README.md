@@ -244,7 +244,8 @@ REDIS_URL=redis://localhost:6379
 ```
 
 Set `PUBLIC_BASE_URL` to the externally reachable HTTP or HTTPS address of the
-service. You can include a path prefix and a trailing slash. The address must
+service. For a prefix like `/links`, configure the reverse proxy to strip that
+prefix before forwarding requests. A trailing slash is optional. The address must
 omit credentials, a query, and a fragment. For local development, the default
 is `http://localhost:<PORT>`.
 
