@@ -57,6 +57,30 @@ test('generated links use the configured public prefix, not the incoming host', 
   });
 });
 
+test('the database health response stays fresh through an outage and recovery', async (t) => {
+  let available = false;
+  const base = await startServer(t, {
+    pool: {
+      async query(sql) {
+        assert.equal(sql, 'SELECT NOW()');
+        if (!available) throw new Error('database unavailable');
+        return { rows: [{ now: '2026-01-01T00:00:00Z' }] };
+      },
+    },
+  });
+
+  const down = await fetch(base + '/');
+  assert.equal(down.status, 500);
+  assert.equal(down.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await down.json(), { message: 'Database connection failed' });
+
+  available = true;
+  const up = await fetch(base + '/');
+  assert.equal(up.status, 200);
+  assert.equal(up.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await up.json(), { now: '2026-01-01T00:00:00Z' });
+});
+
 test('redirects use absolute destinations and HEAD requests do not count as visits', async (t) => {
   let visits = 0;
   const queries = [];

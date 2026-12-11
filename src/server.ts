@@ -30,6 +30,7 @@ function normalizePublicBaseUrl(value: string): string {
 app.use(express.json());
 
 app.get("/", async (_req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const result = await pool.query("SELECT NOW()");
     return res.json(result.rows[0]);
