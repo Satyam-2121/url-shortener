@@ -84,3 +84,16 @@ test('a Redis startup rejection is reported without aborting startup', async () 
   await connectRedis();
   assert.deepEqual(logged, [error]);
 });
+
+
+test('idle PostgreSQL connection errors are handled outside HTTP requests', () => {
+  const { EventEmitter } = require('node:events');
+  const logged = [];
+  const { pool } = loadConfig('postgres.ts', {}, {
+    dotenv: { config() {} },
+    pg: { Pool: EventEmitter },
+  }, { error(...entry) { logged.push(entry); } });
+
+  assert.doesNotThrow(() => pool.emit('error', new Error('connection closed')));
+  assert.deepEqual(logged, [['PostgreSQL idle connection error:', 'connection closed']]);
+});
