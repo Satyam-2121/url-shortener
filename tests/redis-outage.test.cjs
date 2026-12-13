@@ -3,13 +3,42 @@ const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
+const { setTimeout: delay } = require('node:timers/promises');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-test('cache commands fail promptly after Redis disconnects', {
-  timeout: 10000,
+async function startRedis(t, port) {
+  const redis = spawn('redis-server', [
+    '--bind', '127.0.0.1', '--port', String(port), '--save', '', '--appendonly', 'no',
+  ]);
+  t.after(async () => {
+    if (redis.exitCode === null && redis.signalCode === null && redis.pid) {
+      const stopped = once(redis, 'exit');
+      redis.kill('SIGTERM');
+      await stopped;
+    }
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Redis did not start')), 4000);
+    const fail = error => { clearTimeout(timer); reject(error); };
+    redis.once('error', fail);
+    redis.once('exit', code => fail(new Error(`Redis exited: ${code}`)));
+    let output = '';
+    redis.stdout.on('data', chunk => {
+      output += chunk;
+      if (output.includes('Ready to accept connections')) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+  });
+  return redis;
+}
+
+test('cache commands fail during a Redis outage and recover on the same client', {
+  timeout: 15000,
   skip: spawnSync('redis-server', ['--version']).status !== 0 && 'redis-server is required',
 }, async (t) => {
   const socket = net.createServer();
@@ -17,25 +46,7 @@ test('cache commands fail promptly after Redis disconnects', {
   await once(socket, 'listening');
   const port = socket.address().port;
   await new Promise((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
-  const redis = spawn('redis-server', [
-    '--bind', '127.0.0.1', '--port', String(port), '--save', '', '--appendonly', 'no',
-  ]);
-  t.after(async () => {
-    if (redis.exitCode === null && redis.pid) {
-      const stopped = once(redis, 'exit');
-      redis.kill('SIGTERM');
-      await stopped;
-    }
-  });
-  await new Promise((resolve, reject) => {
-    redis.once('error', reject);
-    redis.once('exit', code => reject(new Error(`Redis exited: ${code}`)));
-    let output = '';
-    redis.stdout.on('data', chunk => {
-      output += chunk;
-      if (output.includes('Ready to accept connections')) resolve();
-    });
-  });
+  const redis = await startRedis(t, port);
   const source = fs.readFileSync(path.join(__dirname, '../src/db/redis.ts'), 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
@@ -64,4 +75,12 @@ test('cache commands fail promptly after Redis disconnects', {
   } finally {
     clearTimeout(timeout);
   }
+
+  await startRedis(t, port);
+  const until = Date.now() + 5000;
+  while (!client.isReady && Date.now() < until) await delay(50);
+  assert.equal(client.isReady, true, 'the existing client reconnected');
+  assert.equal(await client.get('code'), null, 'the empty Redis instance does not return an old value');
+  await client.set('code', 'https://new.example/');
+  assert.equal(await client.get('code'), 'https://new.example/');
 });
