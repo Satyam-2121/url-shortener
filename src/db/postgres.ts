@@ -3,8 +3,9 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-const port = Number(process.env.DB_PORT?.trim() || process.env.PGPORT?.trim() || "5432");
-if (!Number.isInteger(port) || port < 1 || port > 65535) {
+const configuredPort = process.env.DB_PORT?.trim() || process.env.PGPORT?.trim() || "5432";
+const port = Number(configuredPort);
+if (!/^\d+$/.test(configuredPort) || port < 1 || port > 65535) {
   throw new Error("DB_PORT must be an integer between 1 and 65535.");
 }
 

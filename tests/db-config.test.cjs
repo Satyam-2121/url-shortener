@@ -52,10 +52,11 @@ test('PostgreSQL defaults to port 5432 and rejects bad overrides before making a
   loadConfig('postgres.ts', {}, dependencies);
   loadConfig('postgres.ts', { PGPORT: '5440' }, dependencies);
   loadConfig('postgres.ts', { DB_PORT: ' 5544 ' }, dependencies);
-  for (const DB_PORT of ['invalid', '0', '-1', '1.5', '65536']) {
+  for (const DB_PORT of ['invalid', '0', '-1', '1.5', '65536', '0x1538', '5e3', '+5432']) {
     assert.throws(() => loadConfig('postgres.ts', { DB_PORT }, dependencies),
       /DB_PORT must be an integer between 1 and 65535/);
   }
+  assert.throws(() => loadConfig('postgres.ts', { PGPORT: '0x1538' }, dependencies), /DB_PORT must be an integer/);
   assert.deepEqual(allocated, [5432, 5440, 5544]);
 });
 
