@@ -57,6 +57,26 @@ test('generated links use the configured public prefix, not the incoming host', 
   });
 });
 
+test('a deleted short code does not redirect even if Redis still has its destination', async (t) => {
+  let cacheReads = 0;
+  let cacheWrites = 0;
+  const base = await startServer(t, {
+    pool: { async query() { return { rows: [] }; } },
+    redisClient: {
+      isReady: true,
+      async get() { cacheReads++; return 'https://stale.example/'; },
+      async set() { cacheWrites++; },
+    },
+  });
+  const response = await fetch(base + '/deleted', { redirect: 'manual' });
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get('location'), null);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { message: 'Short URL not found' });
+  assert.equal(cacheReads, 0);
+  assert.equal(cacheWrites, 0);
+});
+
 test('redirects use absolute destinations and HEAD requests do not count as visits', async (t) => {
   let visits = 0;
   const queries = [];
