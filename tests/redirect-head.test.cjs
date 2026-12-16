@@ -57,6 +57,34 @@ test('generated links use the configured public prefix, not the incoming host', 
   });
 });
 
+test('invalid destinations never reach the URL insert service', async (t) => {
+  const inserted = [];
+  const base = await startServer(t, {
+    async createShortUrl(url) {
+      inserted.push(url);
+      return { original_url: url, short_code: 'abc123' };
+    },
+  });
+  const post = url => fetch(base + '/shorten', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+  for (const [url, message] of [
+    [' ', 'URL is required'],
+    ['relative/page', 'Invalid URL'],
+    ['ftp://example.com/file', 'Only HTTP and HTTPS URLs are allowed'],
+  ]) {
+    const response = await post(url);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { message });
+  }
+  assert.deepEqual(inserted, []);
+  const response = await post('  https://example.com/file  ');
+  assert.equal(response.status, 201);
+  assert.deepEqual(inserted, ['https://example.com/file']);
+});
+
 test('a deleted short code does not redirect even if Redis still has its destination', async (t) => {
   let cacheReads = 0;
   let cacheWrites = 0;
