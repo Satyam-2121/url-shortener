@@ -78,12 +78,6 @@ The application allows users to generate short URLs, redirect visitors efficient
 url-shortener
 │
 ├── src
-│   ├── controllers
-│   │   └── url.controller.ts
-│   │
-│   ├── routes
-│   │   └── url.routes.ts
-│   │
 │   ├── services
 │   │   └── url.service.ts
 │   │
