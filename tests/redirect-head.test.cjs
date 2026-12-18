@@ -105,6 +105,34 @@ test('a deleted short code does not redirect even if Redis still has its destina
   assert.equal(cacheWrites, 0);
 });
 
+test('a cache hit cannot redirect when PostgreSQL is unavailable', async (t) => {
+  let cacheReads = 0;
+  let available = false;
+  const base = await startServer(t, {
+    pool: { async query() {
+      if (!available) throw new Error('database unavailable');
+      return { rows: [{ original_url: 'https://current.example/' }] };
+    } },
+    redisClient: {
+      isReady: true,
+      async get() { cacheReads++; return 'https://stale.example/'; },
+      async set() {},
+    },
+  });
+  for (const method of ['GET', 'HEAD']) {
+    const response = await fetch(base + '/abc123', { method, redirect: 'manual' });
+    assert.equal(response.status, 500);
+    assert.equal(response.headers.get('location'), null);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+  }
+  assert.equal(cacheReads, 0);
+  available = true;
+  const recovered = await fetch(base + '/abc123', { redirect: 'manual' });
+  assert.equal(recovered.status, 302);
+  assert.equal(recovered.headers.get('location'), 'https://current.example/');
+  assert.equal(cacheReads, 1);
+});
+
 test('redirects use absolute destinations and HEAD requests do not count as visits', async (t) => {
   let visits = 0;
   const queries = [];
