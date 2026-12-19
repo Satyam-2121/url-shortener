@@ -212,3 +212,33 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
   assert.equal(visitDuringOutage.headers.get('location'), 'http://example.com/');
   assert.equal(visits, 3);
 });
+
+test('analytics stays uncached through missing links, database errors and recovery', async (t) => {
+  let state = 'missing';
+  const row = { short_code: 'abc123', original_url: 'https://example.com/', visit_count: 0 };
+  const queries = [];
+  const base = await startServer(t, {
+    pool: { async query(sql, params) {
+      queries.push([sql, params]);
+      if (state === 'error') throw new Error('database unavailable');
+      return { rows: state === 'ready' ? [row] : [] };
+    } },
+  });
+  for (const [next, status, body] of [
+    ['missing', 404, { message: 'URL not found' }],
+    ['error', 500, { message: 'Something went wrong' }],
+    ['ready', 200, row],
+  ]) {
+    state = next;
+    const response = await fetch(base + '/analytics/abc123');
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), body);
+  }
+  assert.equal(queries.length, 3);
+  for (const [sql, params] of queries) {
+    assert.match(sql.trim(), /^SELECT /);
+    assert.match(sql, /COALESCE\(visit_count, 0\) AS visit_count/);
+    assert.deepEqual([...params], ['abc123']);
+  }
+});
