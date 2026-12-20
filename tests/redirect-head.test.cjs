@@ -242,3 +242,29 @@ test('analytics stays uncached through missing links, database errors and recove
     assert.deepEqual([...params], ['abc123']);
   }
 });
+
+test('shorten hides insert errors and can create links again after recovery', async (t) => {
+  let available = false;
+  const attempts = [];
+  const base = await startServer(t, {
+    async createShortUrl(originalUrl) {
+      attempts.push(originalUrl);
+      if (!available) throw new Error('internal database error');
+      return { original_url: originalUrl, short_code: 'abc123' };
+    },
+  });
+  const destination = 'https://example.com/demo';
+  const post = () => fetch(base + '/shorten', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url: destination }),
+  });
+  const failure = await post();
+  assert.equal(failure.status, 500);
+  assert.deepEqual(await failure.json(), { message: 'Something went wrong' });
+  available = true;
+  const success = await post();
+  assert.equal(success.status, 201);
+  assert.equal((await success.json()).shortCode, 'abc123');
+  assert.deepEqual(attempts, [destination, destination]);
+});
