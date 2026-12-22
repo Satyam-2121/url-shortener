@@ -41,6 +41,10 @@ The application allows users to generate short URLs, redirect visitors efficient
 * PostgreSQL resolves each redirect and increments its visit count in one query.
 * Redis holds short-lived destination entries but does not replace that query.
   PostgreSQL remains authoritative if Redis is unavailable or an entry is stale.
+  Redirects wait at most 300 ms per optional cache operation (read and refill),
+  even if the Redis socket still reports ready. A failed read skips the refill.
+  This bounds the request's wait;
+  a command Redis already received may still complete later.
 * HEAD previews do not increment visit counts.
 
 ### Analytics

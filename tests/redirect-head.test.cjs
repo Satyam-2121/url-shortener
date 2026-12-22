@@ -19,7 +19,7 @@ async function startServer(t, { pool, redisClient, env = {}, createShortUrl }) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
   } }).outputText;
   vm.runInNewContext(compiled, {
-    exports: {}, process: { env }, URL, console,
+    exports: {}, process: { env }, URL, console, setTimeout, clearTimeout,
     require(name) {
       if (name === 'express') return fakeExpress;
       if (name === './db/postgres') return { pool };
@@ -277,4 +277,43 @@ test('shorten hides insert errors and can create links again after recovery', as
   assert.equal(success.status, 201);
   assert.equal((await success.json()).shortCode, 'abc123');
   assert.deepEqual(attempts, [destination, destination]);
+});
+
+test('a stalled Redis read or write cannot indefinitely delay an authoritative redirect', { timeout: 5000 }, async (t) => {
+  const destination = 'https://current.example/';
+  let phase = 'read';
+  let reads = 0;
+  let writes = 0;
+  let finishRead, finishWrite;
+  const base = await startServer(t, {
+    pool: { async query() { return { rows: [{ original_url: destination }] }; } },
+    redisClient: {
+      isReady: true,
+      async get() {
+        reads++;
+        if (phase === 'read') return new Promise(resolve => { finishRead = resolve; });
+        return null;
+      },
+      async set() {
+        writes++;
+        if (phase === 'write') return new Promise(resolve => { finishWrite = resolve; });
+        return 'OK';
+      },
+    },
+  });
+  const redirect = async () => {
+    const response = await fetch(base + '/abc123', {
+      redirect: 'manual', signal: AbortSignal.timeout(2000),
+    });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), destination);
+  };
+  await redirect();
+  assert.equal(reads, 1);
+  assert.equal(writes, 0, 'failed read should not send another command');
+  finishRead('https://stale.example/');
+  phase = 'write';
+  await redirect();
+  assert.equal(writes, 1);
+  finishWrite('OK');
 });

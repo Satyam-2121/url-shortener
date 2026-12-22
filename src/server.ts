@@ -6,6 +6,23 @@ import { createShortUrl } from "./services/url.service";
 const app = express();
 const port = Number(process.env.PORT ?? 3000);
 const redirectCacheTtlSeconds = 5 * 60;
+const cacheWaitMs = 300;
+
+// A ready socket can still stall. Bound HTTP wait time independently of Redis.
+async function waitForCache<T>(operation: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Redis cache wait exceeded deadline")), cacheWaitMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 const configuredBaseUrl = process.env.PUBLIC_BASE_URL;
 const publicBaseUrl = configuredBaseUrl
   ? normalizePublicBaseUrl(configuredBaseUrl)
@@ -124,9 +141,11 @@ app.get("/:shortCode", async (req, res) => {
     const originalUrl = result.rows[0].original_url;
 
     let cachedUrl: string | null = null;
+    let cacheReadSucceeded = false;
     if (redisClient.isReady) {
       try {
-        cachedUrl = await redisClient.get(shortCode);
+        cachedUrl = await waitForCache(redisClient.get(shortCode));
+        cacheReadSucceeded = true;
       } catch (error) {
         console.error("CACHE READ ERROR:", error);
       }
@@ -140,11 +159,13 @@ app.get("/:shortCode", async (req, res) => {
 
     console.log("Cache Miss");
 
-    if (redisClient.isReady) {
+    // A failed read is not evidence of a cache miss. Avoid another wait
+    // against an already stalled Redis connection.
+    if (cacheReadSucceeded && redisClient.isReady) {
       try {
-        await redisClient.set(shortCode, originalUrl, {
+        await waitForCache(redisClient.set(shortCode, originalUrl, {
           expiration: { type: "EX", value: redirectCacheTtlSeconds },
-        });
+        }));
       } catch (error) {
         console.error("CACHE WRITE ERROR:", error);
       }
