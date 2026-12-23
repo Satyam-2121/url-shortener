@@ -16,6 +16,7 @@ async function startRedis(t, port) {
   t.after(async () => {
     if (redis.exitCode === null && redis.signalCode === null && redis.pid) {
       const stopped = once(redis, 'exit');
+      if (process.platform !== 'win32') redis.kill('SIGCONT');
       redis.kill('SIGTERM');
       await stopped;
     }
@@ -37,7 +38,7 @@ async function startRedis(t, port) {
   return redis;
 }
 
-test('cache commands fail during a Redis outage and recover on the same client', {
+test('cache commands are bounded during a stall and recover on the same client after an outage', {
   timeout: 15000,
   skip: spawnSync('redis-server', ['--version']).status !== 0 && 'redis-server is required',
 }, async (t) => {
@@ -61,6 +62,29 @@ test('cache commands fail during a Redis outage and recover on the same client',
   t.after(() => { if (client.isOpen) client.destroy(); });
   await exports.connectRedis();
   await client.set('code', 'https://example.com/');
+  if (process.platform !== 'win32') {
+    // Stop only this disposable Redis process, keeping the client's socket open.
+    // Bound the client queue even if the HTTP layer has stopped waiting.
+    assert.equal(redis.kill('SIGSTOP'), true);
+    const pending = [];
+    let settled = 0;
+    try {
+      for (let i = 0; i < 256; i++) {
+        pending.push(client.get('code').then(value => ({ value }), error => ({ error })).finally(() => { settled++; }));
+      }
+      // Give the client a chance to flush commands to the still-open socket.
+      await delay(75);
+      assert.equal(client.isReady, true);
+      assert.equal(settled, 0);
+      await assert.rejects(client.get('code'), /queue is full/i);
+    } finally {
+      redis.kill('SIGCONT');
+    }
+    const results = await Promise.all(pending);
+    assert.equal(results.length, 256);
+    assert.ok(results.every(result => result.value === 'https://example.com/'));
+    assert.equal(await client.get('code'), 'https://example.com/');
+  }
   const reconnecting = new Promise(resolve => client.once('reconnecting', resolve));
   const stopped = once(redis, 'exit');
   redis.kill('SIGTERM');

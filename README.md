@@ -368,3 +368,7 @@ npx tsc --noEmit
 
 The Redis disconnect test starts a temporary loopback server. Install
 `redis-server` and put it on your PATH to run that test; otherwise it is skipped.
+
+The optional Redis client also caps pending commands at 256. If that queue
+fills during a stalled connection, additional cache commands fail quickly;
+redirects still use the destination returned by PostgreSQL.
