@@ -228,6 +228,35 @@ app.use(handleJsonErrors);
 
 connectRedis();
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`Server running on port ${port}`);
 });
+
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  server.close(async (error) => {
+    if (error) {
+      console.error("Could not close URL Shortener HTTP server:", error);
+      process.exitCode = 1;
+    }
+    // The cache is optional, and a stalled command must not prevent exit.
+    try {
+      if (redisClient.isOpen) redisClient.destroy();
+    } catch (error) {
+      console.error("Could not close Redis cache:", error);
+      process.exitCode = 1;
+    }
+    try {
+      await pool.end();
+    } catch (error) {
+      console.error("Could not close PostgreSQL pool:", error);
+      process.exitCode = 1;
+    }
+  });
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

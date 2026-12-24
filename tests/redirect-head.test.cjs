@@ -19,7 +19,7 @@ async function startServer(t, { pool, redisClient, env = {}, createShortUrl }) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
   } }).outputText;
   vm.runInNewContext(compiled, {
-    exports: {}, process: { env }, URL, console, setTimeout, clearTimeout,
+    exports: {}, process: { env, on() {} }, URL, console, setTimeout, clearTimeout,
     require(name) {
       if (name === 'express') return fakeExpress;
       if (name === './db/postgres') return { pool };
@@ -316,4 +316,93 @@ test('a stalled Redis read or write cannot indefinitely delay an authoritative r
   await redirect();
   assert.equal(writes, 1);
   finishWrite('OK');
+});
+
+test('shutdown drains HTTP before closing cache and database once, even after errors', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/server.ts'), 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
+  } }).outputText;
+  const steps = [], logs = [], signals = new Map();
+  const process = { env: {}, on(signal, handler) { signals.set(signal, handler); } };
+  let drained;
+  const app = express();
+  app.listen = () => ({
+    close(callback) { steps.push('HTTP closing'); drained = callback; },
+  });
+  vm.runInNewContext(compiled, {
+    exports: {}, process, URL, setTimeout, clearTimeout, console: { error(...args) { logs.push(args); } },
+    require(name) {
+      if (name === 'express') return Object.assign(() => app, { json: express.json });
+      if (name === './db/postgres') return { pool: { async end() { steps.push('PostgreSQL closed'); } } };
+      if (name === './db/redis') return {
+        connectRedis() {},
+        redisClient: { isOpen: true, destroy() { steps.push('Redis closed'); throw new Error('cache close failed'); } },
+      };
+      if (name === './services/url.service') return {};
+      throw new Error(`Unexpected import: ${name}`);
+    },
+  });
+  signals.get('SIGTERM')();
+  signals.get('SIGINT')();
+  assert.deepEqual(steps, ['HTTP closing']);
+  await drained(new Error('HTTP close failed'));
+  assert.deepEqual(steps, ['HTTP closing', 'Redis closed', 'PostgreSQL closed']);
+  assert.equal(process.exitCode, 1);
+  assert.equal(logs[0][0], 'Could not close URL Shortener HTTP server:');
+  assert.equal(logs[1][0], 'Could not close Redis cache:');
+});
+
+test('an in-flight database-backed redirect completes before shutdown closes dependencies', { timeout: 5000 }, async (t) => {
+  const source = fs.readFileSync(path.join(__dirname, '../src/server.ts'), 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
+  } }).outputText;
+  const app = express();
+  const server = http.createServer(app);
+  const signals = new Map(), steps = [];
+  let release, entered;
+  const active = new Promise(resolve => { entered = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  let closed;
+  const fullyClosed = new Promise(resolve => { closed = resolve; });
+  t.after(() => { release(); server.close(); });
+  app.listen = (_port, callback) => server.listen(0, '127.0.0.1', callback);
+  vm.runInNewContext(compiled, {
+    exports: {}, process: { env: {}, on(signal, handler) { signals.set(signal, handler); } },
+    URL, setTimeout, clearTimeout, console,
+    require(name) {
+      if (name === 'express') return Object.assign(() => app, { json: express.json });
+      if (name === './db/postgres') return { pool: {
+        async query() {
+          entered();
+          await gate;
+          steps.push('database query finished');
+          return { rows: [{ original_url: 'https://example.test/' }] };
+        },
+        async end() { steps.push('PostgreSQL closed'); closed(); },
+      } };
+      if (name === './db/redis') return {
+        connectRedis() {},
+        redisClient: { isReady: false, isOpen: true, destroy() { steps.push('Redis closed'); } },
+      };
+      if (name === './services/url.service') return {};
+      throw new Error(`Unexpected import: ${name}`);
+    },
+  });
+  await new Promise(resolve => server.once('listening', resolve));
+  const request = fetch(`http://127.0.0.1:${server.address().port}/abc123`, {
+    redirect: 'manual', signal: AbortSignal.timeout(3000),
+  });
+  await active;
+  signals.get('SIGTERM')();
+  assert.equal(server.listening, false);
+  assert.deepEqual(steps, []);
+  release();
+  const response = await request;
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('location'), 'https://example.test/');
+  await response.text();
+  await fullyClosed;
+  assert.deepEqual(steps, ['database query finished', 'Redis closed', 'PostgreSQL closed']);
 });

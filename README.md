@@ -372,3 +372,6 @@ The Redis disconnect test starts a temporary loopback server. Install
 The optional Redis client also caps pending commands at 256. If that queue
 fills during a stalled connection, additional cache commands fail quickly;
 redirects still use the destination returned by PostgreSQL.
+
+On SIGINT or SIGTERM the server stops accepting new HTTP requests, drains
+active requests, then closes the optional Redis cache and PostgreSQL pool.
