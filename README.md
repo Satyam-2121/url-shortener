@@ -138,25 +138,27 @@ Return Short URL
 GET /:shortCode
       │
       ▼
-Increment Analytics
+PostgreSQL UPDATE visit_count RETURNING original_url
+      │
+      ├── database error → 500
+      ├── no matching row → 404
       │
       ▼
-Check Redis Cache
+Optional Redis read (only when ready)
       │
- ┌────┴────┐
- │         │
- ▼         ▼
-Hit       Miss
- │         │
- ▼         ▼
-Redirect PostgreSQL
-            │
-            ▼
-      Save in Redis
-            │
-            ▼
-        Redirect
+      ├── matching hit → use DB-authorized cached URL
+      ├── successful miss or stale hit → attempt cache refill
+      └── unavailable or failed read → skip refill
+      │
+      ▼
+302 Redirect to DB-authorized destination
 ```
+
+Every GET reads PostgreSQL and records the visit in the same statement, even
+on a cache hit. A Redis failure cannot bypass PostgreSQL authorization.
+Redis reads and refills are optional and bounded. HEAD uses a PostgreSQL
+SELECT only, returns the same destination if present, and never increments
+the visit counter.
 
 ---
 
