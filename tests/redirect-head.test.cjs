@@ -95,6 +95,34 @@ test('invalid destinations never reach the URL insert service', async (t) => {
   assert.deepEqual(inserted, ['https://example.com/file']);
 });
 
+test('malformed and oversized JSON are rejected before inserting a link', async (t) => {
+  const inserted = [];
+  const base = await startServer(t, {
+    async createShortUrl(url) {
+      inserted.push(url);
+      return { original_url: url, short_code: 'abc123' };
+    },
+  });
+  const post = body => fetch(base + '/shorten', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
+  });
+
+  const malformed = await post('{"url":');
+  assert.equal(malformed.status, 400);
+  assert.deepEqual(await malformed.json(), { message: 'Invalid JSON request body' });
+
+  const oversized = await post(JSON.stringify({ url: 'https://example.com/' + 'x'.repeat(110 * 1024) }));
+  assert.equal(oversized.status, 413);
+  assert.deepEqual(await oversized.json(), { message: 'Request body is too large' });
+  assert.deepEqual(inserted, []);
+
+  const valid = await post(JSON.stringify({ url: 'https://example.com/' }));
+  assert.equal(valid.status, 201);
+  assert.deepEqual(inserted, ['https://example.com/']);
+});
+
 test('a deleted short code does not redirect even if Redis still has its destination', async (t) => {
   let cacheReads = 0;
   let cacheWrites = 0;
