@@ -79,6 +79,13 @@ app.post("/shorten", async (req, res) => {
           message: "Only HTTP and HTTPS URLs are allowed",
         });
       }
+      // Destinations are returned by the public analytics endpoint; don't persist
+      // embedded usernames/passwords or credentials in redirect Location headers.
+      if (parsedUrl.username || parsedUrl.password) {
+        return res.status(400).json({
+          message: "URLs with embedded credentials are not allowed",
+        });
+      }
     } catch {
       return res.status(400).json({
         message: "Invalid URL",

@@ -84,6 +84,9 @@ test('invalid destinations never reach the URL insert service', async (t) => {
     [' ', 'URL is required'],
     ['relative/page', 'Invalid URL'],
     ['ftp://example.com/file', 'Only HTTP and HTTPS URLs are allowed'],
+    ['https://user:password@example.com/file', 'URLs with embedded credentials are not allowed'],
+    ['https://user@example.com/file', 'URLs with embedded credentials are not allowed'],
+    ['https://:password@example.com/file', 'URLs with embedded credentials are not allowed'],
   ]) {
     const response = await post(url);
     assert.equal(response.status, 400);
