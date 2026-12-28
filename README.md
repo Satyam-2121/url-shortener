@@ -1,6 +1,6 @@
 # URL Shortener API
 
-A production-ready URL Shortener built with TypeScript, Express.js, PostgreSQL, Redis, and Docker.
+A learning-oriented URL Shortener built with TypeScript, Express.js, PostgreSQL, Redis, and Docker.
 
 The application allows users to generate short URLs, redirect visitors efficiently using Redis caching, and track click analytics. It demonstrates backend engineering concepts including API design, database modeling, caching strategies, containerization, and scalable application architecture.
 
@@ -323,6 +323,18 @@ docker compose down
 * Scalable Service Design
 
 ---
+
+## Deployment limits
+
+The current API is a private development demo, not a hardened public service.
+It has no authentication, per-user ownership checks, rate limiting, or abuse
+reporting. Anyone who can reach it can create links, resolve them, and read the
+original URL and visit count for a known short code via the analytics endpoint.
+
+New destinations reject embedded usernames and passwords, but ordinary URLs
+can still contain private query parameters or access tokens. Never shorten
+private or credential-bearing URLs in this demo. Keep it on a trusted network
+until access control, traffic limits, and abuse handling are implemented.
 
 ## Future Enhancements
 
