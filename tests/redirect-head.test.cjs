@@ -254,6 +254,34 @@ test('redirects use absolute destinations and HEAD requests do not count as visi
   assert.equal(visits, 3);
 });
 
+test('unsafe stored destinations cannot redirect or reach Redis', async (t) => {
+  let destination = '';
+  let cacheCalls = 0;
+  const base = await startServer(t, {
+    pool: { async query() { return { rows: [{ original_url: destination }] }; } },
+    redisClient: {
+      isReady: true,
+      async get() { cacheCalls++; return destination; },
+      async set() { cacheCalls++; },
+    },
+  });
+  for (const value of ['javascript:alert(1)', 'ftp://example.com/file',
+    'https://user:password@example.com/', 'not a URL']) {
+    destination = value;
+    for (const method of ['GET', 'HEAD']) {
+      const response = await fetch(base + '/legacy', { method, redirect: 'manual' });
+      assert.equal(response.status, 500);
+      assert.equal(response.headers.get('location'), null);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+    }
+  }
+  assert.equal(cacheCalls, 0);
+  destination = 'https://example.com/safe';
+  const response = await fetch(base + '/legacy', { redirect: 'manual' });
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('location'), destination);
+});
+
 test('analytics stays uncached through missing links, database errors and recovery', async (t) => {
   let state = 'missing';
   const row = { short_code: 'abc123', original_url: 'https://example.com/', visit_count: 0 };

@@ -108,6 +108,20 @@ app.post("/shorten", async (req, res) => {
   }
 });
 
+// Existing or manually imported rows must meet the same destination policy
+// as new short links, even when Redis contains an identical value.
+function safeRedirectDestination(originalUrl: string): string {
+  try {
+    const url = new URL(originalUrl);
+    if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) {
+      return url.href;
+    }
+  } catch {
+    // Avoid logging the full malformed destination, which may contain secrets.
+  }
+  throw new Error("Stored redirect destination is invalid");
+}
+
 // Express otherwise handles HEAD using the GET route, counting link previews as visits.
 app.head("/:shortCode", async (req, res) => {
   res.set("Cache-Control", "no-store");
@@ -119,7 +133,7 @@ app.head("/:shortCode", async (req, res) => {
     if (result.rows.length === 0) {
       return res.status(404).end();
     }
-    return res.redirect(new URL(result.rows[0].original_url).href);
+    return res.redirect(safeRedirectDestination(result.rows[0].original_url));
   } catch (error) {
     console.error("REDIRECT ERROR:", error);
     return res.status(500).end();
@@ -146,6 +160,7 @@ app.get("/:shortCode", async (req, res) => {
     }
 
     const originalUrl = result.rows[0].original_url;
+    const destination = safeRedirectDestination(originalUrl);
 
     let cachedUrl: string | null = null;
     let cacheReadSucceeded = false;
@@ -161,7 +176,7 @@ app.get("/:shortCode", async (req, res) => {
     // PostgreSQL is authoritative; a stale cache entry may point at an old URL.
     if (cachedUrl !== null && cachedUrl === originalUrl) {
       console.log("Cache Hit");
-      return res.redirect(new URL(cachedUrl).href);
+      return res.redirect(destination);
     }
 
     console.log("Cache Miss");
@@ -178,7 +193,7 @@ app.get("/:shortCode", async (req, res) => {
       }
     }
 
-    return res.redirect(new URL(originalUrl).href);
+    return res.redirect(destination);
   } catch (error) {
     console.error("REDIRECT ERROR:", error);
 
