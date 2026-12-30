@@ -69,6 +69,11 @@ app.post("/shorten", async (req, res) => {
       });
     }
 
+    // WHATWG URL silently strips literal tab/newline characters. Reject them
+    // instead of storing a raw destination that differs from its redirect.
+    if (/[\x00-\x1f\x7f]/.test(input)) {
+      return res.status(400).json({ message: "Invalid URL" });
+    }
     const url = input.trim();
 
     try {
@@ -112,6 +117,7 @@ app.post("/shorten", async (req, res) => {
 // as new short links, even when Redis contains an identical value.
 function safeRedirectDestination(originalUrl: string): string {
   try {
+    if (/[\x00-\x1f\x7f]/.test(originalUrl)) throw new Error("Invalid destination");
     const url = new URL(originalUrl);
     if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password) {
       return url.href;

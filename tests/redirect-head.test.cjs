@@ -84,6 +84,9 @@ test('invalid destinations never reach the URL insert service', async (t) => {
     [' ', 'URL is required'],
     ['relative/page', 'Invalid URL'],
     ['ftp://example.com/file', 'Only HTTP and HTTPS URLs are allowed'],
+    ['https://exam\nple.com/', 'Invalid URL'],
+    ['https://example.com/a\tb', 'Invalid URL'],
+    ['\rhttps://example.com/', 'Invalid URL'],
     ['https://user:password@example.com/file', 'URLs with embedded credentials are not allowed'],
     ['https://user@example.com/file', 'URLs with embedded credentials are not allowed'],
     ['https://:password@example.com/file', 'URLs with embedded credentials are not allowed'],
@@ -266,7 +269,7 @@ test('unsafe stored destinations cannot redirect or reach Redis', async (t) => {
     },
   });
   for (const value of ['javascript:alert(1)', 'ftp://example.com/file',
-    'https://user:password@example.com/', 'not a URL']) {
+    'https://user:password@example.com/', 'https://exam\nple.com/', 'not a URL']) {
     destination = value;
     for (const method of ['GET', 'HEAD']) {
       const response = await fetch(base + '/legacy', { method, redirect: 'manual' });
