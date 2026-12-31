@@ -30,6 +30,8 @@ const publicBaseUrl = configuredBaseUrl
 
 function normalizePublicBaseUrl(value: string): string {
   const errorMessage = "PUBLIC_BASE_URL must be an HTTP or HTTPS URL without credentials, a query, or a fragment";
+  // Reject configuration typos that the URL parser would silently strip.
+  if (/[\x00-\x1f\x7f]/.test(value)) throw new Error(errorMessage);
   let url: URL;
   try {
     url = new URL(value);

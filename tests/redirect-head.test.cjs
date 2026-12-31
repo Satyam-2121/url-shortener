@@ -61,6 +61,7 @@ test('invalid public URL settings fail before the HTTP server starts', async (t)
   for (const PUBLIC_BASE_URL of [
     '/links', 'ftp://short.example/links', 'https://user:pass@short.example/',
     'https://short.example/?', 'https://short.example/#',
+    'https://short.exam\tple/', 'https://short.example/\nlinks', '\rhttps://short.example/',
   ]) {
     await assert.rejects(startServer(t, { env: { PUBLIC_BASE_URL } }),
       /PUBLIC_BASE_URL must be an HTTP or HTTPS URL without credentials, a query, or a fragment/);
