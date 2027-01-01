@@ -39,7 +39,9 @@ The application allows users to generate short URLs, redirect visitors efficient
 ### Performance
 
 * PostgreSQL resolves each redirect and increments its visit count in one query.
-* Redis holds short-lived destination entries but does not replace that query.
+* Redis holds short-lived destination entries under `url-shortener:destination:<shortCode>`
+  but does not replace that query. Existing unprefixed entries with a TTL expire
+  naturally; the service neither reads nor deletes them.
   PostgreSQL remains authoritative if Redis is unavailable or an entry is stale.
   Redirects wait at most 300 ms per optional cache operation (read and refill),
   even if the Redis socket still reports ready. A failed read skips the refill.

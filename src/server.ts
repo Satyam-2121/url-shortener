@@ -170,11 +170,13 @@ app.get("/:shortCode", async (req, res) => {
     const originalUrl = result.rows[0].original_url;
     const destination = safeRedirectDestination(originalUrl);
 
+    // Keep optional cache entries separate from unrelated Redis keys.
+    const cacheKey = `url-shortener:destination:${shortCode}`;
     let cachedUrl: string | null = null;
     let cacheReadSucceeded = false;
     if (redisClient.isReady) {
       try {
-        cachedUrl = await waitForCache(redisClient.get(shortCode));
+        cachedUrl = await waitForCache(redisClient.get(cacheKey));
         cacheReadSucceeded = true;
       } catch (error) {
         console.error("CACHE READ ERROR:", error);
@@ -193,7 +195,7 @@ app.get("/:shortCode", async (req, res) => {
     // against an already stalled Redis connection.
     if (cacheReadSucceeded && redisClient.isReady) {
       try {
-        await waitForCache(redisClient.set(shortCode, originalUrl, {
+        await waitForCache(redisClient.set(cacheKey, originalUrl, {
           expiration: { type: "EX", value: redirectCacheTtlSeconds },
         }));
       } catch (error) {

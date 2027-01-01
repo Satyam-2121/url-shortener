@@ -469,3 +469,26 @@ test('an in-flight database-backed redirect completes before shutdown closes dep
   await fullyClosed;
   assert.deepEqual(steps, ['database query finished', 'Redis closed', 'PostgreSQL closed']);
 });
+
+test('redirect cache refills use their own namespace and leave unrelated keys intact', async (t) => {
+  const entries = new Map([['abc123', 'unrelated Redis value']]);
+  const reads = [], writes = [];
+  const base = await startServer(t, {
+    pool: { async query() { return { rows: [{ original_url: 'https://example.com/new' }] }; } },
+    redisClient: {
+      isReady: true,
+      async get(key) { reads.push(key); return entries.get(key) ?? null; },
+      async set(key, value) { writes.push(key); entries.set(key, value); },
+    },
+  });
+  for (let i = 0; i < 2; i++) {
+    const response = await fetch(base + '/abc123', { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), 'https://example.com/new');
+  }
+  const key = 'url-shortener:destination:abc123';
+  assert.deepEqual(reads, [key, key]);
+  assert.deepEqual(writes, [key]);
+  assert.equal(entries.get('abc123'), 'unrelated Redis value');
+  assert.equal(entries.get(key), 'https://example.com/new');
+});
