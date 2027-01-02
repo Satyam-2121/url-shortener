@@ -107,4 +107,44 @@ test('cache commands are bounded during a stall and recover on the same client a
   assert.equal(await client.get('code'), null, 'the empty Redis instance does not return an old value');
   await client.set('code', 'https://new.example/');
   assert.equal(await client.get('code'), 'https://new.example/');
+
+  // Exercise the real HTTP redirect handler with the recovered real Redis
+  // client, while replacing only PostgreSQL with a fixed fixture.
+  const express = require('express');
+  let app;
+  const fakeExpress = Object.assign(() => {
+    app = express();
+    app.listen = () => {};
+    return app;
+  }, { json: express.json });
+  const serverSource = fs.readFileSync(path.join(__dirname, '../src/server.ts'), 'utf8');
+  const serverCode = ts.transpileModule(serverSource, { compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true,
+  } }).outputText;
+  vm.runInNewContext(serverCode, {
+    exports: {}, process: { env: {}, on() {} }, URL, console: { log() {}, error() {} }, setTimeout, clearTimeout,
+    require(name) {
+      if (name === 'express') return fakeExpress;
+      if (name === './db/postgres') return { pool: { async query() {
+        return { rows: [{ original_url: 'https://destination.example/' }] };
+      } } };
+      if (name === './db/redis') return { redisClient: client, connectRedis() {} };
+      if (name === './services/url.service') return {};
+      throw new Error('Unexpected import: ' + name);
+    },
+  });
+  const server = require('node:http').createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/code`, { redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), 'https://destination.example/');
+    assert.equal(await client.get('code'), 'https://new.example/');
+    const key = 'url-shortener:destination:code';
+    assert.equal(await client.get(key), 'https://destination.example/');
+    const ttl = await client.ttl(key);
+    assert.ok(ttl > 0 && ttl <= 300, `unexpected cache TTL: ${ttl}`);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });
